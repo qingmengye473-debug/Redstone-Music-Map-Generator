@@ -1,0 +1,38 @@
+# Gradle / Android
+.gradle/
+build/
+**/build/
+local.properties
+*.iml
+.idea/
+.cxx/
+.externalNativeBuild/
+captures/
+.output/
+# Signing keys and local secrets
+*.jks
+*.keystore
+keystore.properties
+.env
+.env.*
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+# Test and generated artifacts
+*.mcworld
+*.mid
+*.midi
+*.apk
+*.aab
+*.log
+# OS
+.DS_Store
+Thumbs.db
