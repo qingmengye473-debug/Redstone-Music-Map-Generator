@@ -2,7 +2,7 @@
 
 ## 0. 当前基线
 
-仓库初始阶段只有项目说明文件。转换核心仍位于开发者手机 Termux 的 `~/DeltaMusic/`，尚未迁移到本仓库。
+GitHub 仓库已完成基础说明文档；原始 DeltaMusic 转换引擎仍位于开发者手机 Termux 的 `~/DeltaMusic/`，尚未迁移到本仓库。
 
 应用目标：
 - 名称：红石音乐地图生成器 / Redstone Music Map Generator
@@ -10,22 +10,21 @@
 - APK 文件名计划值：`RedstoneMusicMapGenerator.apk`
 - 离线处理 MIDI，输出 Minecraft Bedrock `.mcworld`
 
-## 1. 源码迁移审计（第一优先级）
+## 1. 已知原引擎基线
 
-从 Termux 取得以下信息后再迁移，避免凭空创建或覆盖文件：
+根据 Termux 审计输出：
+- Python 3.14.11，Android Termux，`aarch64`。
+- 已安装依赖：`mido==1.3.3`、`nbtlib==2.0.4`、`numpy==2.5.5`。
+- 未发现 `requirements.txt`、`pyproject.toml`、`setup.py` 或 `Pipfile`。
+- pip 列表中未发现 Python LevelDB 绑定。
+- C++ `world_writer.cpp`、`world_writer_generic.cpp`、`db_dump.cpp` 等直接包含 LevelDB 头文件并调用 LevelDB API。
+- 当前目录约 76 MB，含源代码、测试数据、模板、MIDI、地图产物、数据库中间文件和历史检查点；不能整体盲目上传。
 
-1. 完整目录树（至少 3 层）。
-2. Python 版本、pip 版本和依赖清单。
-3. `scripts/` 下脚本清单及各脚本入口。
-4. 模板文件、测试样本和输出文件的目录分布。
-5. LevelDB Python 包及其原生库来源。
-6. 现有测试脚本和测试结果。
-
-迁移时应排除大型临时输出、虚拟环境、缓存和个人数据；对需要保留的模板与测试样本单独确认。
+详细证据与移植注意事项见 [SOURCE_MIGRATION_AUDIT.md](SOURCE_MIGRATION_AUDIT.md)。
 
 ## 2. 保留已验证的转换核心
 
-历史开发记录中已有以下通过项目，迁移后必须复测，不能直接把历史结果当作新仓库的 CI 结果：
+原 DeltaMusic 开发环境历史记录中已有以下通过项目，迁移后必须复测，不能直接把历史结果当作新仓库的 CI 结果：
 
 - Subchunk 编码器：1555 条记录解码/编码往返，失败 0、字节差异 0。
 - Music Block Entity 的 NBT 写入与坐标/note 字段验证。
@@ -34,53 +33,58 @@
 - 四路启动扇出测试。
 - 四轨歌曲游戏内播放测试。
 - 64-Chunk 扩展的 Bedrock 1.26.51 实机验证。
+- 已有 LevelDB 记录写入、重新打开检查工具，以及 MCWORLD 构建产物。
 
-迁移后建立回归测试清单，并保留原始测试输入及可核验的输出摘要。结构校验和游戏内播放验证必须分别记录。
+必须区分历史结构验证、历史游戏内实机验证和迁移后的新测试。
 
-## 3. Android 兼容性验证
+## 3. 源码迁移步骤
 
-优先审计纯 Python 依赖；重点风险是 LevelDB 的原生绑定和 Android ABI。
+1. 在 Termux 盘点核心脚本调用关系、C++ 编译方式、压缩打包入口和测试命令。
+2. 识别核心运行时必需文件；排除 `__pycache__`、备份脚本、临时数据库、重复地图、个人 MIDI 和生成产物，除非明确选为小型回归样本。
+3. 建立 Python 依赖清单，逐项确认 Android 运行时兼容性。
+4. 将路径配置改为显式输入/输出目录，避免核心模块依赖 `Path.home() / "DeltaMusic"`。
+5. 以小步提交迁移 MIDI、调度、NBT、Subchunk、布局与数据库适配代码。
+6. 为每次迁移保留原始输入 SHA-256、输出摘要和可复现测试命令。
 
-候选方案：
-- Kotlin + Jetpack Compose 作为 Android 界面和任务管理层。
-- Python 核心通过 Android Python 运行时调用，但需先验证依赖能否安装和运行。
-- 如果 LevelDB 绑定不兼容，只替换 LevelDB 访问适配层，保留已经验证的 NBT、Subchunk、Chunk 和地图布局逻辑。
+不要在没有审查依赖关系前将整个 `scripts/` 目录机械复制到 APK。
+
+## 4. Android 兼容性验证
+
+- Kotlin + Jetpack Compose 负责 UI、文件选择和任务状态。
+- Python 核心运行时候选为 Chaquopy，但必须验证 Python 版本、包 wheel、ABI 与打包体积；Termux 的 Python 3.14 环境不等于 Android 应用运行时可直接复用。
+- 现有 C++ LevelDB 写入器使用 LevelDB 原生 API。优先评估通过 Android NDK 编译 LevelDB 和现有写入器；若存储适配需要变化，只替换适配层，保留已经验证的 NBT、Subchunk、Chunk 与地图布局逻辑。
 - Android 文件选择和导出使用 Storage Access Framework。
+- 不能在完成兼容性验证前承诺所有 Termux Python 包都能直接在 APK 中运行。
 
-不能在完成兼容性验证前承诺所有 Termux Python 包都能直接在 APK 中运行。
-
-## 4. 建议目录结构（迁移目标，不代表已创建）
+## 5. 建议目录结构（迁移目标，不代表已创建）
 
 ```text
 Redstone-Music-Map-Generator/
 ├── app/                       # Kotlin / Compose Android app
 ├── core/
 │   ├── python/                # 迁移后的 Python 转换核心
+│   ├── native/                # LevelDB / C++ writer adapter
 │   └── tests/                 # 核心回归测试
 ├── docs/
-│   ├── PROJECT_PLAN.md
-│   └── TEST_MATRIX.md
 ├── .github/
-│   └── workflows/             # Android build / test workflows
+│   └── workflows/
 ├── gradle/
 ├── build.gradle.kts
 ├── settings.gradle.kts
-├── gradle.properties
-├── .gitignore
-└── README.md
+└── gradle.properties
 ```
 
-## 5. 功能开发顺序
+## 6. 功能开发顺序
 
-1. **可构建的 Android 空壳：** 文件选择、模板列表、任务状态、导出入口。
-2. **MIDI 分析：** 轨道、乐器、音符数、音域和时长信息。
-3. **音轨编辑：** 启停、映射、音高、时间缩放、轨道位置与并发参数。
+1. **核心源码迁移：** 先迁移并复测已有引擎，不改动已验证算法。
+2. **可构建 Android 空壳：** 文件选择、模板列表、任务状态、导出入口。
+3. **MIDI 分析与编辑：** 轨道、乐器、音符数、音域、时长；支持启停、映射、音高、时间缩放和轨道位置。
 4. **地图转换：** 模板检查、NBT/Chunk/Subchunk 写入、LevelDB、MCWORLD 打包。
 5. **批量任务：** 首版串行队列，避免手机内存和 CPU 压力过大。
 6. **校验与报告：** 写入检查、实体坐标/note 检查、压缩包结构检查、SHA-256。
 7. **发布：** 固定签名、版本号和升级验证。
 
-## 6. 发布与安全
+## 7. 发布与安全
 
 - 不将 keystore、密码、访问令牌或个人配置提交到 Git。
 - GitHub Actions 使用 Secrets 保存正式签名配置。
