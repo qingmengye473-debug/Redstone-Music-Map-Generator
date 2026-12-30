@@ -76,6 +76,20 @@ unzip -t ../DeltaMusic_Combined_Comprehensive_Test.mcworld
 - 对已检查的 Combined Comprehensive 包，ZIP 列表显示总未压缩大小 1,697,764 bytes；源世界目录的文件布局与压缩包条目相符。
 - 在当前检查范围内，没有找到 Python `zipfile` / `ZipFile` 打包实现；打包流程是通过 Termux shell 命令执行，而不是已确认的 Python 打包模块。
 
+### Combined Comprehensive 包的复核结果（2026-12-30）
+
+在确认工作目录后，用户重新运行了 ZIP 命令。命令输出为 `updating:`，表明目标归档当时已存在并被更新，而不是从一个不存在的目标新建。随后切回项目根目录执行：
+
+```bash
+unzip -t work/DeltaMusic_Combined_Comprehensive_Test.mcworld
+sha256sum work/DeltaMusic_Combined_Comprehensive_Test.mcworld
+```
+
+- 归档大小约 1.7 MiB。
+- ZIP 完整性检查对列出的 14 个条目全部报告 `OK`，并输出 `No errors detected in compressed data`。
+- SHA-256：`7186306020be5b108debf14c1eb02efdd8634284cc85e506e8ea4beac07b1319`。
+- 该结果证明当前归档可通过 ZIP 数据完整性检查；不等于 Minecraft 已导入、世界已加载或红石音乐已实机播放。
+
 Android 打包实现必须先确保 LevelDB 已关闭/flush 完成，再从世界根目录创建 ZIP；保留完整 DB 元文件和 LevelDB 文件；拒绝覆盖已有目标；验证 ZIP 可读性、必需根目录文件及数据库文件存在；最后计算 SHA-256。需在 Android 环境确认 ZIP 实现对文件名、空文件和目录项的处理与原流程兼容。不能把 ZIP 完整性测试等同于 Minecraft 实机导入验证。
 
 ## 6. 仓库筛选原则
