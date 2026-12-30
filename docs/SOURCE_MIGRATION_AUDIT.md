@@ -37,7 +37,16 @@
 
 它们直接包含 `<leveldb/db.h>`、`<leveldb/options.h>`、`<leveldb/iterator.h>` 等头文件，并调用 `leveldb::DB::Open`、`Put`、`Get`、Iterator 等 API。
 
-因此，已观察到的数据库写入/读取边界是 C++ LevelDB API，而不是 Python LevelDB 绑定。Android 方案应优先评估 LevelDB 与 writer 的 NDK 构建、ABI 和文件路径适配。尚未取得完整 C++ 构建命令、链接参数或 LevelDB 源码版本，不能宣称其可直接在 Android 构建。
+Termux 环境确认安装 LevelDB 1.23，头文件位于 `$PREFIX/include/leveldb`，动态库位于 `$PREFIX/lib/libleveldb.so`。历史编译命令为：
+
+```bash
+clang++ -std=c++17 -O2 scripts/world_writer_generic.cpp \
+  -o scripts/world_writer_generic -lleveldb
+```
+
+`readelf -d scripts/world_writer_generic` 显示该可执行文件依赖 `libleveldb.so`、`libc++_shared.so`、`libdl.so`、`libm.so`、`libc.so`，并带有 Termux 专用 RUNPATH（指向 Termux 的 usr/lib）。这证明 Termux 构建产物不能直接作为 APK 原生可执行文件使用。Android 方案需要用 NDK 为目标 ABI 重新构建 LevelDB 与 writer，并清除对 Termux RUNPATH/目录的依赖。
+
+`world_writer_generic.cpp` 的已检查逻辑包括：读取带长度前缀的二进制记录、检查 Key 严格升序和唯一性、拒绝已存在的输出数据库路径、创建全新 LevelDB、逐条 Put、重新打开数据库并逐条比对 Key/Value。该逻辑值得保留并补充 Android 错误处理与生命周期封装。
 
 ## 4. 迁移时的路径与模块化风险
 
@@ -49,7 +58,27 @@
 
 Android SAF 的 URI 不能直接当作普通文件路径使用；应由 Kotlin 层安全复制到应用私有工作区，或实现适当的 URI 读写桥接。
 
-## 5. 仓库筛选原则
+## 5. MCWORLD 打包流程（已确认）
+
+历史 Termux 命令已还原，实际打包源目录为 `work/combined_comprehensive_test_world`，输出为 `work/DeltaMusic_Combined_Comprehensive_Test.mcworld`。核心命令：
+
+```bash
+cd work/combined_comprehensive_test_world
+zip -r -0 ../DeltaMusic_Combined_Comprehensive_Test.mcworld .
+unzip -t ../DeltaMusic_Combined_Comprehensive_Test.mcworld
+```
+
+- 使用 Info-ZIP 3.0，`-r` 递归收集世界文件，`-0` 表示不压缩文件内容。
+- ZIP 根目录直接包含 `db/`、`level.dat`、`level.dat_old`、`levelname.txt`、`world_icon.jpeg`、`world_behavior_packs.json`、`world_resource_packs.json`；不能额外套一层世界文件夹。
+- 综合地图压缩包实际列出 14 个条目，包括目录项和 LevelDB 文件；世界目录内可见 LevelDB 的 `CURRENT`、`MANIFEST`、`*.ldb`、`*.log`、`LOG`、`LOCK`。
+- 另一个 Stage1 MCWORLD 也具有相同的根目录结构，包含 13 个条目。
+- 已发现多张历史 `.mcworld` 文件，包括 Bedrock、Note Pitch、Redstone、Repeater、64 Chunk、Comprehensive Stage1、Stage2 Pulse 和 Combined Comprehensive 测试地图。
+- 对已检查的 Combined Comprehensive 包，ZIP 列表显示总未压缩大小 1,697,764 bytes；源世界目录的文件布局与压缩包条目相符。
+- 在当前检查范围内，没有找到 Python `zipfile` / `ZipFile` 打包实现；打包流程是通过 Termux shell 命令执行，而不是已确认的 Python 打包模块。
+
+Android 打包实现必须先确保 LevelDB 已关闭/flush 完成，再从世界根目录创建 ZIP；保留完整 DB 元文件和 LevelDB 文件；拒绝覆盖已有目标；验证 ZIP 可读性、必需根目录文件及数据库文件存在；最后计算 SHA-256。需在 Android 环境确认 ZIP 实现对文件名、空文件和目录项的处理与原流程兼容。不能把 ZIP 完整性测试等同于 Minecraft 实机导入验证。
+
+## 6. 仓库筛选原则
 
 当前 76 MB 目录混合了源码、输入 MIDI、模板 ZIP、输出地图、JSONL/JSON 中间结果、LevelDB 工作目录、编译产物、备份脚本和 Python 缓存。迁移时不要整体上传。
 
@@ -66,15 +95,15 @@ Android SAF 的 URI 不能直接当作普通文件路径使用；应由 Kotlin �
 - 未确认授权或不适合公开的 MIDI、模板、个人文件；
 - 编译二进制，除非有明确的发布需求和可复现构建流程。
 
-## 6. 尚需从 Termux 确认
+## 7. 尚需从 Termux 确认
 
-1. C++ writer 的实际编译命令、LevelDB 版本/来源、链接库位置。
-2. 最终 MCWORLD 打包入口及其 ZIP/文件复制逻辑。
-3. 综合地图构建的最终脚本调用顺序与必需输入资产。
-4. 核心测试脚本的最小可复现命令和依赖。
+1. 最终综合地图从源记录到世界目录的完整调用顺序与必需输入资产。
+2. LevelDB NDK 构建所需的源码版本、CMake 配置和 Android ABI 细节。
+3. Android ZIP 实现与现有 Info-ZIP `zip -r -0` 结果的兼容性。
+4. 核心测试脚本的最小可复现命令和完整依赖。
 5. 哪些模板/测试 MIDI 可以随源码公开分发。
 6. `numpy` 是否被最终转换路径实际使用。
 
-## 7. 当前结论
+## 8. 当前结论
 
-原引擎已有丰富的历史验证成果。Android 项目的主要工作是有控制地迁移并封装现有引擎，补齐 Android 文件访问、Python 运行时、LevelDB NDK 适配、任务管理和 APK 构建；不应把它描述成从零实现 MIDI/红石地图引擎。
+原引擎已有丰富的历史验证成果。Android 项目的主要工作是有控制地迁移并封装现有引擎，补齐 Android 文件访问、Python 运行时、LevelDB NDK 适配、世界目录管理、MCWORLD ZIP 打包、任务管理和 APK 构建；不应把它描述成从零实现 MIDI/红石地图引擎。
