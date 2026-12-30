@@ -69,6 +69,7 @@
 ## 文档
 
 - [项目路线图与迁移计划](docs/PROJECT_PLAN.md)
+- [歌曲专用地图构建进度](docs/SONG_BUILD_PROGRESS.md)
 - [源码迁移审计](docs/SOURCE_MIGRATION_AUDIT.md)
 - [测试矩阵](docs/TEST_MATRIX.md)
 
